@@ -292,7 +292,6 @@ class LatexifyVisitor(node_visitor_base.NodeVisitorBase):
         if isinstance(node.iter, ast.Call):
             callee_str = self.visit(node.iter.func)
         if callee_str == "range":
-            args = [self.visit(arg) for arg in node.iter.args]
             if len(args) in (1, 2):
                 return var, args
         raise TypeError(
