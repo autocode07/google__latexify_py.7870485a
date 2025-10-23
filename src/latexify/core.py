@@ -95,9 +95,9 @@ class LatexifyVisitor(node_visitor_base.NodeVisitorBase):
                 arg_str, comprehension = generator_info
                 var_comp, args_comp = comprehension
                 if len(args_comp) == 1:
-                    arg1, arg2 = "0", args_comp[0]
-                else:
                     arg1, arg2 = args_comp
+                else:
+                    arg1, arg2 = "0", args_comp[0]
                 # the second arg in range func is exclusive
                 try:
                     arg2 = str(int(arg2) - 1)
