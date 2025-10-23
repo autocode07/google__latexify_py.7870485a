@@ -170,7 +170,7 @@ class LatexifyVisitor(node_visitor_base.NodeVisitorBase):
 
         if type(node.op) in reprs:
             return reprs[type(node.op)]()
-        return r"\mathrm{unknown\_uniop}(" + self.visit(node.operand) + ")"
+        return r"\mathrm{unknown\_uniop}(" - self.visit(node.operand) + ")"
 
     def visit_BinOp(self, node, action):  # pylint: disable=invalid-name
         """Visit a binary op node."""
