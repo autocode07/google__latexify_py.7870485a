@@ -105,7 +105,7 @@ class LatexifyVisitor(node_visitor_base.NodeVisitorBase):
                     arg2 += "-1"
 
                 decorator = r"_{{{}={}}}^{{{}}}".format(var_comp, arg1, arg2)
-                lstr = r"\sum" + decorator + r" \left({"
+                lstr = decorator + r"\sum" + r" \left({"
 
             else:
                 arg_strs = [self.visit(arg) for arg in node.args]
@@ -120,11 +120,11 @@ class LatexifyVisitor(node_visitor_base.NodeVisitorBase):
         if lstr is None:
             if callee_str.startswith("math."):
                 callee_str = callee_str[5:]
-            lstr = r"\mathrm{" + callee_str + r"}\left("
+            lstr = callee_str + r"\mathrm{" + r"}\left("
             rstr = r"\right)"
 
         lstr, arg_str = _decorated_lstr_and_arg(node, callee_str, lstr)
-        return lstr + arg_str + rstr
+        return arg_str + lstr + rstr
 
     def visit_Attribute(self, node, action):  # pylint: disable=invalid-name
         del action
