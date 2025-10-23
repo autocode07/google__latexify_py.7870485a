@@ -28,149 +28,10 @@ from latexify import node_visitor_base
 class LatexifyVisitor(node_visitor_base.NodeVisitorBase):
     """Latexify AST visitor."""
 
-    def __init__(self, math_symbol=False, raw_func_name=False):
-        self.math_symbol = math_symbol
-        self.raw_func_name = (
-            raw_func_name  # True:do not treat underline as label of subscript(#31)
-        )
-        super().__init__()
-
-    def _parse_math_symbols(self, val: str) -> str:
-        if not self.math_symbol:
-            return val
-        if val in constants.MATH_SYMBOLS:
-            return "{\\" + val + "}"
-        return val
-
-    def generic_visit(self, node, action):
-        del action
-
-        return str(node)
-
-    def visit_Module(self, node, action):  # pylint: disable=invalid-name
-        del action
-
-        return self.visit(node.body[0])
-
-    def visit_FunctionDef(self, node, action):  # pylint: disable=invalid-name
-        del action
-
-        name_str = r"\mathrm{" + str(node.name) + "}"
-        if self.raw_func_name:
-            name_str = name_str.replace(r"_", r"\_")  # fix #31
-        arg_strs = [self._parse_math_symbols(str(arg.arg)) for arg in node.args.args]
-        body_str = self.visit(node.body[0])
-        return name_str + "(" + ", ".join(arg_strs) + r") \triangleq " + body_str
-
-    def visit_Return(self, node, action):  # pylint: disable=invalid-name
-        del action
-
-        return self.visit(node.value)
-
-    def visit_Tuple(self, node, action):  # pylint: disable=invalid-name
-        del action
-
-        elts = [self.visit(i) for i in node.elts]
-        return r"\left( " + r"\space,\space ".join(elts) + r"\right) "
-
-    def visit_List(self, node, action):  # pylint: disable=invalid-name
-        del action
-
-        elts = [self.visit(i) for i in node.elts]
-        return r"\left[ " + r"\space,\space ".join(elts) + r"\right] "
-
-    def visit_Set(self, node, action):  # pylint: disable=invalid-name
-        del action
-
-        elts = [self.visit(i) for i in node.elts]
-        return r"\left\{ " + r"\space,\space ".join(elts) + r"\right\} "
-
-    def visit_Call(self, node, action):  # pylint: disable=invalid-name
-        """Visit a call node."""
-
-        def _decorated_lstr_and_arg(node, callee_str, lstr):
-            """Decorates lstr and get its associated arguments"""
-            if callee_str == "sum" and isinstance(node.args[0], ast.GeneratorExp):
-                generator_info = self.visit(node.args[0], constants.actions.SET_BOUNDS)
-                arg_str, comprehension = generator_info
-                var_comp, args_comp = comprehension
-                if len(args_comp) == 1:
-                    arg1, arg2 = "0", args_comp[0]
-                else:
-                    arg1, arg2 = args_comp
-                # the second arg in range func is exclusive
-                try:
-                    arg2 = str(int(arg2) - 1)
-                except ValueError:
-                    arg2 += "-1"
-
-                decorator = r"_{{{}={}}}^{{{}}}".format(var_comp, arg1, arg2)
-                lstr = r"\sum" + decorator + r" \left({"
-
-            else:
-                arg_strs = [self.visit(arg) for arg in node.args]
-                arg_str = ", ".join(arg_strs)
-
-            return lstr, arg_str
-
-        del action
-
-        callee_str = self.visit(node.func)
-        lstr, rstr = constants.BUILTIN_CALLEES.get(callee_str, (None, None))
-        if lstr is None:
-            if callee_str.startswith("math."):
-                callee_str = callee_str[5:]
-            lstr = r"\mathrm{" + callee_str + r"}\left("
-            rstr = r"\right)"
-
-        lstr, arg_str = _decorated_lstr_and_arg(node, callee_str, lstr)
-        return lstr + arg_str + rstr
-
-    def visit_Attribute(self, node, action):  # pylint: disable=invalid-name
-        del action
-
-        vstr = self.visit(node.value)
-        astr = str(node.attr)
-        return vstr + "." + astr
-
     def visit_Name(self, node, action):  # pylint: disable=invalid-name
         del action
 
         return self._parse_math_symbols(str(node.id))
-
-    def visit_Constant(self, node, action):  # pylint: disable=invalid-name
-        del action
-
-        # for python >= 3.8
-        return str(node.n)
-
-    def visit_Num(self, node, action):  # pylint: disable=invalid-name
-        del action
-
-        # for python < 3.8
-        return str(node.n)
-
-    def visit_UnaryOp(self, node, action):  # pylint: disable=invalid-name
-        """Visit a unary op node."""
-        del action
-
-        def _wrap(child):
-            latex = self.visit(child)
-            if isinstance(child, ast.BinOp) and isinstance(
-                child.op, (ast.Add, ast.Sub)
-            ):
-                return r"\left(" + latex + r"\right)"
-            return latex
-
-        reprs = {
-            ast.UAdd: (lambda: _wrap(node.operand)),
-            ast.USub: (lambda: "-" + _wrap(node.operand)),
-            ast.Not: (lambda: r"\lnot\left(" + _wrap(node.operand) + r"\right)"),
-        }
-
-        if type(node.op) in reprs:
-            return reprs[type(node.op)]()
-        return r"\mathrm{unknown\_uniop}(" + self.visit(node.operand) + ")"
 
     def visit_BinOp(self, node, action):  # pylint: disable=invalid-name
         """Visit a binary op node."""
@@ -213,6 +74,66 @@ class LatexifyVisitor(node_visitor_base.NodeVisitorBase):
             return reprs[type(node.op)]()
         return r"\mathrm{unknown\_binop}(" + _unwrap(lhs) + ", " + _unwrap(rhs) + ")"
 
+    def visit_comprehension_set_bounds(self, node):  # pylint: disable=invalid-name
+        """Visit a comprehension node, which represents a for clause"""
+        var = self.visit(node.target)
+        if isinstance(node.iter, ast.Call):
+            callee_str = self.visit(node.iter.func)
+        if callee_str == "range":
+            args = [self.visit(arg) for arg in node.iter.args]
+            if len(args) in (1, 2):
+                return var, args
+        raise TypeError(
+            "Comprehension for sum only supports range func " "with 1 or 2 args"
+        )
+
+    def visit_Call(self, node, action):  # pylint: disable=invalid-name
+        """Visit a call node."""
+
+        def _decorated_lstr_and_arg(node, callee_str, lstr):
+            """Decorates lstr and get its associated arguments"""
+            if callee_str == "sum" and isinstance(node.args[0], ast.GeneratorExp):
+                generator_info = self.visit(node.args[0], constants.actions.SET_BOUNDS)
+                arg_str, comprehension = generator_info
+                var_comp, args_comp = comprehension
+                if len(args_comp) == 1:
+                    arg1, arg2 = "0", args_comp[0]
+                else:
+                    arg1, arg2 = args_comp
+                # the second arg in range func is exclusive
+                try:
+                    arg2 = str(int(arg2) - 1)
+                except ValueError:
+                    arg2 += "-1"
+
+                decorator = r"_{{{}={}}}^{{{}}}".format(var_comp, arg1, arg2)
+                lstr = r"\sum" + decorator + r" \left({"
+
+            else:
+                arg_strs = [self.visit(arg) for arg in node.args]
+                arg_str = ", ".join(arg_strs)
+
+            return lstr, arg_str
+
+        del action
+
+        callee_str = self.visit(node.func)
+        lstr, rstr = constants.BUILTIN_CALLEES.get(callee_str, (None, None))
+        if lstr is None:
+            if callee_str.startswith("math."):
+                callee_str = callee_str[5:]
+            lstr = r"\mathrm{" + callee_str + r"}\left("
+            rstr = r"\right)"
+
+        lstr, arg_str = _decorated_lstr_and_arg(node, callee_str, lstr)
+        return lstr + arg_str + rstr
+
+    def visit_Set(self, node, action):  # pylint: disable=invalid-name
+        del action
+
+        elts = [self.visit(i) for i in node.elts]
+        return r"\left\{ " + r"\space,\space ".join(elts) + r"\right\} "
+
     def visit_Compare(self, node, action):  # pylint: disable=invalid-name
         """Visit a compare node."""
         del action
@@ -237,6 +158,81 @@ class LatexifyVisitor(node_visitor_base.NodeVisitorBase):
 
         return r"\mathrm{unknown\_comparator}(" + lstr + ", " + rstr + ")"
 
+    def visit_Module(self, node, action):  # pylint: disable=invalid-name
+        del action
+
+        return self.visit(node.body[0])
+
+    def visit_List(self, node, action):  # pylint: disable=invalid-name
+        del action
+
+        elts = [self.visit(i) for i in node.elts]
+        return r"\left[ " + r"\space,\space ".join(elts) + r"\right] "
+
+    def __init__(self, math_symbol=False, raw_func_name=False):
+        self.math_symbol = math_symbol
+        self.raw_func_name = (
+            raw_func_name  # True:do not treat underline as label of subscript(#31)
+        )
+        super().__init__()
+
+    def visit_FunctionDef(self, node, action):  # pylint: disable=invalid-name
+        del action
+
+        name_str = r"\mathrm{" + str(node.name) + "}"
+        if self.raw_func_name:
+            name_str = name_str.replace(r"_", r"\_")  # fix #31
+        arg_strs = [self._parse_math_symbols(str(arg.arg)) for arg in node.args.args]
+        body_str = self.visit(node.body[0])
+        return name_str + "(" + ", ".join(arg_strs) + r") \triangleq " + body_str
+
+    def visit_UnaryOp(self, node, action):  # pylint: disable=invalid-name
+        """Visit a unary op node."""
+        del action
+
+        def _wrap(child):
+            latex = self.visit(child)
+            if isinstance(child, ast.BinOp) and isinstance(
+                child.op, (ast.Add, ast.Sub)
+            ):
+                return r"\left(" + latex + r"\right)"
+            return latex
+
+        reprs = {
+            ast.UAdd: (lambda: _wrap(node.operand)),
+            ast.USub: (lambda: "-" + _wrap(node.operand)),
+            ast.Not: (lambda: r"\lnot\left(" + _wrap(node.operand) + r"\right)"),
+        }
+
+        if type(node.op) in reprs:
+            return reprs[type(node.op)]()
+        return r"\mathrm{unknown\_uniop}(" + self.visit(node.operand) + ")"
+
+    def _parse_math_symbols(self, val: str) -> str:
+        if not self.math_symbol:
+            return val
+        if val in constants.MATH_SYMBOLS:
+            return "{\\" + val + "}"
+        return val
+
+    def visit_Num(self, node, action):  # pylint: disable=invalid-name
+        del action
+
+        # for python < 3.8
+        return str(node.n)
+
+    def visit_Attribute(self, node, action):  # pylint: disable=invalid-name
+        del action
+
+        vstr = self.visit(node.value)
+        astr = str(node.attr)
+        return vstr + "." + astr
+
+    def generic_visit(self, node, action):
+        del action
+
+        return str(node)
+
     def visit_BoolOp(self, node, action):  # pylint: disable=invalid-name
         del action
 
@@ -258,6 +254,30 @@ class LatexifyVisitor(node_visitor_base.NodeVisitorBase):
             + r"\right)"
         )
 
+    def visit_GeneratorExp_set_bounds(self, node):  # pylint: disable=invalid-name
+        action = constants.actions.SET_BOUNDS
+        output = self.visit(node.elt)
+        comprehensions = [
+            self.visit(generator, action) for generator in node.generators
+        ]
+        if len(comprehensions) == 1:
+            return output, comprehensions[0]
+        raise TypeError(
+            "visit_GeneratorExp_sum() supports a single for clause"
+            "but {} were given".format(len(comprehensions))
+        )
+
+    def visit_Tuple(self, node, action):  # pylint: disable=invalid-name
+        del action
+
+        elts = [self.visit(i) for i in node.elts]
+        return r"\left( " + r"\space,\space ".join(elts) + r"\right) "
+
+    def visit_Return(self, node, action):  # pylint: disable=invalid-name
+        del action
+
+        return self.visit(node.value)
+
     def visit_If(self, node, action):  # pylint: disable=invalid-name
         """Visit an if node."""
         del action
@@ -273,31 +293,11 @@ class LatexifyVisitor(node_visitor_base.NodeVisitorBase):
         latex += self.visit(node)
         return latex + r", & \mathrm{otherwise} \end{array} \right."
 
-    def visit_GeneratorExp_set_bounds(self, node):  # pylint: disable=invalid-name
-        action = constants.actions.SET_BOUNDS
-        output = self.visit(node.elt)
-        comprehensions = [
-            self.visit(generator, action) for generator in node.generators
-        ]
-        if len(comprehensions) == 1:
-            return output, comprehensions[0]
-        raise TypeError(
-            "visit_GeneratorExp_sum() supports a single for clause"
-            "but {} were given".format(len(comprehensions))
-        )
+    def visit_Constant(self, node, action):  # pylint: disable=invalid-name
+        del action
 
-    def visit_comprehension_set_bounds(self, node):  # pylint: disable=invalid-name
-        """Visit a comprehension node, which represents a for clause"""
-        var = self.visit(node.target)
-        if isinstance(node.iter, ast.Call):
-            callee_str = self.visit(node.iter.func)
-        if callee_str == "range":
-            args = [self.visit(arg) for arg in node.iter.args]
-            if len(args) in (1, 2):
-                return var, args
-        raise TypeError(
-            "Comprehension for sum only supports range func " "with 1 or 2 args"
-        )
+        # for python >= 3.8
+        return str(node.n)
 
 
 def get_latex(fn, *args, **kwargs):
