@@ -156,10 +156,6 @@ class LatexifyVisitor(node_visitor_base.NodeVisitorBase):
 
         def _wrap(child):
             latex = self.visit(child)
-            if isinstance(child, ast.BinOp) and isinstance(
-                child.op, (ast.Add, ast.Sub)
-            ):
-                return r"\left(" + latex + r"\right)"
             return latex
 
         reprs = {
