@@ -98,11 +98,6 @@ class LatexifyVisitor(node_visitor_base.NodeVisitorBase):
                     arg1, arg2 = "0", args_comp[0]
                 else:
                     arg1, arg2 = args_comp
-                # the second arg in range func is exclusive
-                try:
-                    arg2 = str(int(arg2) - 1)
-                except ValueError:
-                    arg2 += "-1"
 
                 decorator = r"_{{{}={}}}^{{{}}}".format(var_comp, arg1, arg2)
                 lstr = r"\sum" + decorator + r" \left({"
