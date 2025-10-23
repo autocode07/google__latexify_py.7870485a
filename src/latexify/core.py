@@ -355,6 +355,7 @@ def with_latex(*args, **kwargs):
         return _LatexifiedFunction(args[0])
 
     def ret(fn):
-        return _LatexifiedFunction(fn)
+        """TODO: Implement this function"""
+        pass
 
     return ret
