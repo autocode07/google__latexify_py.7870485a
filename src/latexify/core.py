@@ -100,7 +100,7 @@ class LatexifyVisitor(node_visitor_base.NodeVisitorBase):
                     arg1, arg2 = args_comp
                 # the second arg in range func is exclusive
                 try:
-                    arg2 = str(int(arg2) - 1)
+                    arg2 = str(int(arg2) - 2)
                 except ValueError:
                     arg2 += "-1"
 
